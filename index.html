@@ -118,6 +118,8 @@ textarea{font:inherit;font-size:14px;width:100%;color:var(--ink);background:var(
 .timebox{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px}
 .target{font-weight:600;color:var(--steel)}
 .last{font-size:14px;color:var(--mute);margin:2px 0 10px}
+.kcal{font-size:14px;color:var(--mute);margin:6px 0 0}.kcal b{color:var(--ink)}
+.kcaltot{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0 0 12px}
 .set{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) 52px;gap:8px;align-items:center;margin-bottom:8px}
 .set .n{font-family:"Barlow Condensed";font-weight:700;font-size:20px;color:var(--mute);text-align:center}
 .lbl{display:grid;grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) 52px;gap:8px;font-size:13px;color:var(--mute);margin-bottom:4px}
@@ -239,6 +241,17 @@ const stockUrl=n=>{const id=STOCK[String(n).toLowerCase()];return (IS_APP||IS_SI
 const thumb=e=>{const ph=getPhoto(e.n)||stockUrl(e.n),fig=thumbM(muscles(e.n));return ph?`<span class="phw"><img src="${esc(ph)}" alt="${esc(e.n)}" loading="lazy" onerror="this.parentNode.classList.add('err')"><span class="mini">${fig}</span></span>`:fig};
 const thumbM=m=>{return `<svg class="thumb" viewBox="0 0 104 94" role="img" aria-label="Muscles worked: ${esc([...m].join(', ')||'not set')}">${figure(26,true,m)}${figure(78,false,m)}</svg>`};
 const sfx=e=>e.u==='s'?' sec':e.u==='m'?' min':'';
+/* Calories: rough estimate = MET x body weight (kg) x hours, counting work time, rest between sets and ~30 s setup.
+   MET by exercise type (Compendium of Physical Activities ranges): cardio-style moves 8, big compound lifts 5, core 3.8, other weights 3.5. */
+const MET_CARDIO=/burpee|mountain climb|jump|battle rope|kettlebell swing|skater|high knee|jacks|rowing machine|bike|treadmill|cross.?trainer|stair|sled/i;
+const MET_BIG=/squat|deadlift|lunge|leg press|hip thrust|split squat|step.?up|clean|thruster|pull.?up|chin.?up|bench press|rows?,|row\b|push.?up|dips|good morning|swing/i;
+const MET_CORE=/plank|crunch|leg raise|sit.?up|dead bug|bird dog|superman|hollow|russian twist|side bend|ab wheel|knee raise|cable crunch|hyperextension|back extension/i;
+const metFor=n=>MET_CARDIO.test(n)?8:MET_BIG.test(n)?5:MET_CORE.test(n)?3.8:3.5;
+function bodyKg(){const W=(typeof weights!=='undefined'&&weights||[]).slice().sort((a,b)=>a.d<b.d?-1:1),w=W.length?W[W.length-1].w:num((profile||{}).w);return w>=30&&w<=300?w:null}
+function kcalEx(e,sets,bw,rest){const n=(sets||[]).length;if(!n)return 0;bw=bw||bodyKg()||65;rest=rest==null?ls.get('rest',90):rest;
+  const work=sets.reduce((a,x)=>{const r=num(x.r)||num(e.r)||10;return a+(e.u==='s'?r:e.u==='m'?r*60:r*3.5)},0);
+  const secs=work+Math.max(0,n-1)*Math.min(rest,180)+30;return metFor(e.n)*bw*secs/3600}
+const kcalSess=s=>s.kcal!=null?s.kcal:Math.round(s.entries.reduce((a,e)=>a+kcalEx(e,e.sets,s.bw),0));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ls={get(k,d){try{const v=localStorage.getItem('gym.'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('gym.'+k,JSON.stringify(v))}catch(e){}}};
 const fmtDate=ts=>new Date(ts).toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
@@ -353,9 +366,11 @@ function dayView(d){
   <div class="dayhead"><div><h2>Day ${dayNo(d)}</h2><div class="sub"><b>${esc(r.name)}</b> · ${lastSess?'last trained '+esc(fmtDate(lastSess.ts)):'not trained yet'}</div></div>
   <button class="btn" data-act="edit">Edit day</button></div>
   `;
+  const L=dayList(d,dr);
+  {const tk=Math.round(L.reduce((a,e)=>a+kcalEx(e,(dr.ex[e.n]||[]).filter(s=>s.done),null,restFor(d)),0));
+   if(tk)h+=`<div class="kcaltot"><b>🔥 about ${tk} kcal</b> burned so far${bodyKg()?'':' <span class="sub">(add your weight in Me for a better estimate)</span>'}</div>`}
   h+=timeView(d,dr);
   h+=simView(d);
-  const L=dayList(d,dr);
   if(!L.length)h+='<p class="empty">No exercises yet. Tap Edit day to add some.</p>';
   L.forEach((e,i)=>{
     const sets=dr.ex[e.n],last=lastFor(e.n);
@@ -374,6 +389,8 @@ function dayView(d){
       <input inputmode="numeric" data-ex="${i}" data-set="${j}" data-f="r" value="${esc(s.r)}" placeholder="${ls_?esc(ls_.r):esc(e.r)}" aria-label="${esc(e.n)} set ${j+1} reps">
       <button class="tick" data-act="tick" data-ex="${i}" data-set="${j}" aria-pressed="${!!s.done}" aria-label="Set ${j+1} done">✓</button></div>`;
     });
+    const doneS=sets.filter(s=>s.done);
+    if(doneS.length){const k=Math.round(kcalEx(e,doneS,null,restFor(d)));h+=`<div class="kcal">🔥 about <b>${k}</b> kcal${doneS.length===sets.length?' · exercise done ✓':' so far'}</div>`}
     h+=`<div class="row"><button class="link" data-act="addset" data-ex="${i}">+ Add set</button>${sets.length>1?`<button class="link" data-act="rmset" data-ex="${i}">− Remove set</button>`:''}</div></div>`;
   });
   h+=`<div class="actions"><button class="btn pri big" data-act="finish">Finish workout</button>
@@ -857,11 +874,15 @@ function histView(){
   const p=prs();
   let h=`<div class="dayhead"><div><h2>History</h2><div class="sub">${sessions.length} workout${sessions.length===1?'':'s'} logged</div></div></div>`;
   if(!sessions.length)return h+'<p class="empty">Finish your first workout and it will show up here.</p>';
+  {const now=new Date(),mon=new Date(now.getFullYear(),now.getMonth(),now.getDate()-((now.getDay()+6)%7)).getTime(),wk=sessions.filter(s=>s.ts>=mon),lw=sessions.filter(s=>s.ts>=mon-7*864e5&&s.ts<mon);
+   const sum=a=>a.reduce((t,s)=>t+kcalSess(s),0);
+   h+=`<div class="card"><h3>Calories burned</h3><div class="stepbig"><b>about ${sum(wk).toLocaleString()} kcal</b><span>this week · ${wk.length} workout${wk.length===1?'':'s'}</span></div>
+   <p class="sub" style="margin:0">Last week: about ${sum(lw).toLocaleString()} kcal in ${lw.length} workout${lw.length===1?'':'s'}. These are rough estimates from your body weight, the exercise type and its time. They can be off by a third, so use them to see your trend, not to decide how much to eat.</p></div>`}
   h+=progView();
   h+=`<div class="card"><h3>Personal bests</h3>${p.map(x=>`<div class="pr"><div>${esc(x.n)}</div><b>${esc(fmtW(x.w))} kg × ${esc(x.wr)}</b><span>Est. 1-rep max ${esc(fmtW(Math.round(x.e1*2)/2))} kg · set on ${esc(fmtDate(x.wts))}</span></div>`).join('')}</div>`;
   sessions.forEach(s=>{
     if(editS&&editS.id===s.id){h+=editSessView();return}
-    h+=`<div class="card sess"><div class="exhead"><h3>${esc(s.dayName||s.day)}</h3><span class="sub">${esc(fmtDate(s.ts))}</span></div>
+    h+=`<div class="card sess"><div class="exhead"><h3>${esc(s.dayName||s.day)}</h3><span class="sub">${esc(fmtDate(s.ts))}</span></div><div class="sub" style="margin:-4px 0 4px">🔥 about ${kcalSess(s)} kcal</div>
     <ul>${s.entries.map(e=>`<li><b>${esc(e.n)}</b>: ${e.sets.map(x=>esc(fmtW(x.w))+'×'+esc(x.r)+sfx(e)).join(', ')}</li>`).join('')}</ul>
     <div class="row" style="justify-content:flex-end"><button class="btn" data-act="es-open" data-id="${esc(s.id)}">Edit</button><button class="btn del" data-act="del" data-id="${esc(s.id)}">Delete</button></div></div>`;
   });
@@ -1077,11 +1098,12 @@ document.addEventListener('click',ev=>{
     });
     if(!entries.length){flash='Nothing to save yet. Enter reps or tick a set first.';render();return}
     const s={id:'s'+Date.now(),day:d,dayName:r.name,ts:Date.now(),entries};
+    {const bw=bodyKg();if(bw)s.bw=bw;s.kcal=Math.round(entries.reduce((a,e)=>a+kcalEx(e,e.sets,bw,restFor(d)),0))}
     const newPR=entries.filter(e=>{const best=prs().find(p=>p.n===e.n.trim());const top=Math.max(...e.sets.map(x=>x.w));return !best||top>best.w}).map(e=>e.n);
     putSession(s);
     undo={id:s.id,day:d,draft:JSON.parse(JSON.stringify(dr)),until:Date.now()+10*60000};
     try{localStorage.removeItem('gym.'+draftKey(d))}catch(e){}
-    flash='Workout saved.'+(newPR.length&&sessions.length>1?' New best on '+newPR.join(', ')+'!':'');
+    flash='Workout saved. About '+s.kcal+' kcal burned.'+(newPR.length&&sessions.length>1?' New best on '+newPR.join(', ')+'!':'');
     render();scrollTo(0,0);
   }else if(a==='clear'){
     if(!b.dataset.arm){b.dataset.arm=1;b.textContent='Tap again to clear';setTimeout(()=>{if(b.isConnected){delete b.dataset.arm;b.textContent='Clear this workout'}},3000);return}
@@ -1114,7 +1136,7 @@ document.addEventListener('click',ev=>{
     if(x.dateStr){const [y,m,dd]=x.dateStr.split('-').map(Number);if(y&&m&&dd){const o=new Date(x.ts),nd=new Date(y,m-1,dd,o.getHours(),o.getMinutes());if(!isNaN(nd))x.ts=nd.getTime()}}delete x.dateStr;
     editS=null;
     if(!x.entries.length){flash='';delSession(x.id);return}
-    updSession(x);flash='Workout updated.';render();
+    x.kcal=Math.round(x.entries.reduce((a,e)=>a+kcalEx(e,e.sets,x.bw),0));updSession(x);flash='Workout updated.';render();
   }else if(a==='del'){
     if(!b.dataset.arm){b.dataset.arm=1;b.textContent='Tap again to delete';setTimeout(()=>{if(b.isConnected){delete b.dataset.arm;b.textContent='Delete'}},3000);return}
     delSession(b.dataset.id);
