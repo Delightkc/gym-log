@@ -167,6 +167,7 @@ textarea{font:inherit;font-size:14px;width:100%;color:var(--ink);background:var(
 </div></header>
 <main class="wrap" id="main"><p class="empty">Loading your workouts…</p></main>
 <input type="file" id="photoin" accept="image/*" hidden>
+<input type="file" id="bkfile" accept=".json,application/json,text/plain" hidden>
 <div id="drawer" hidden><div class="scrim" data-act="menu-close"></div><aside id="drawerp" role="dialog" aria-label="Menu"></aside></div>
 <div id="timer" role="timer" aria-live="polite"><div class="wrap">
   <div style="flex:1"><div class="sub" style="color:#fff;opacity:.85">Rest</div><div id="tleft">1:30</div></div>
@@ -390,6 +391,7 @@ function dayView(d){
   <button class="btn" data-act="edit">Edit day</button></div>
   `;
   const L=dayList(d,dr);
+  {const ls_=ls.get('lastSaved',0);if(sessions.length>=3&&Date.now()-ls_>7*864e5&&(IS_APP||IS_SITE))h+=`<div class="kcaltot" style="display:flex;align-items:center;gap:10px;justify-content:space-between"><span>💾 ${ls_?'Last backup '+esc(agoD(ls_)):'No backup yet'}. Save one to Drive?</span><button class="btn sm" data-act="bk-save">Save</button></div>`}
   {const tk=Math.round(L.reduce((a,e)=>a+kcalEx(e,(dr.ex[e.n]||[]).filter(s=>s.done),null,restFor(d)),0));
    if(tk)h+=`<div class="kcaltot"><b>🔥 about ${tk} kcal</b> burned so far${bodyKg()?'':' <span class="sub">(add your weight in Me for a better estimate)</span>'}</div>`}
   h+=timeView(d,dr);
@@ -630,6 +632,19 @@ function applyTheme(){
   if(IS_APP&&window.GymApp.setBar)try{window.GymApp.setBar(v==='dark'?'#A50D26':'#C8102E')}catch(e){}
 }
 function allPhotos(){const o={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith('gym.photo.'))o[k.slice(10)]=JSON.parse(localStorage.getItem(k))}}catch(e){}return o}
+const agoD=ts=>{const d=Math.floor((Date.now()-ts)/864e5);return d<1?'today':d===1?'yesterday':d+' days ago'};
+const bkName=()=>'gym-log-backup-'+todayStr()+'.json';
+function bkSaved(){ls.set('lastSaved',Date.now());flash='Backup saved. Keep it in Drive, and do this again every week or so.';render()}
+window.onFileSaved=ok=>{if(ok)bkSaved();else if(ok===false){flash='Could not save the file. Try again, or use Copy backup.';render()}};
+async function saveBackupFile(){
+  const t=backupText(),name=bkName();
+  if(IS_APP&&window.GymApp.saveFile){try{window.GymApp.saveFile(name,t);return}catch(e){}}
+  try{const f=new File([t],name,{type:'application/json'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Gym log backup'});bkSaved();return}}
+  catch(e){if(e&&e.name==='AbortError')return}
+  try{const u=URL.createObjectURL(new Blob([t],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);bkSaved()}
+  catch(e){flash='Saving a file isn\'t possible here. Use Copy backup instead.';render()}
+}
 function backupText(){return JSON.stringify({app:'gymlog',v:1,routines,sessions,profile,weights,plans,kept,rest:ls.get('rest',90),photos:allPhotos()})}
 async function restore(txt){
   let o;try{o=JSON.parse(txt)}catch(e){return 'That text is not a valid backup.'}
@@ -739,11 +754,14 @@ function drawWeight(){
 }
 
 function setView(){
-  return `<div class="dayhead"><div><h2>Settings</h2></div></div>
+  return `<div class="dayhead"><div><h2>Settings</h2></div></div>${flash?`<div class="msg">${esc(flash)}</div>`:''}
   <div class="card"><h3>Rest timer</h3><div class="row" style="align-items:center"><button class="btn" data-act="rest-">−</button><b class="cond" style="font-size:26px;min-width:60px;text-align:center">${fmtT(ls.get('rest',90))}</b><button class="btn" data-act="rest+">+</button><span class="sub">between sets</span></div></div>
   <div class="card"><h3>Appearance</h3><div class="seg">${[['auto','Auto'],['light','Light'],['dark','Dark']].map(([v,l])=>`<button data-act="theme" data-v="${v}" aria-pressed="${ls.get('theme','auto')===v}">${l}</button>`).join('')}</div><p class="sub" style="margin:0">Auto follows your phone's setting.</p></div>
   <div class="card"><h3>Backup</h3><p class="sub">${IS_APP||IS_SITE?'Your workouts are saved in this '+(IS_SITE?'browser':'app')+' on this phone only. Copy a backup now and then, and keep it in your notes or email it to yourself.':'Copy all your data as text, for example to move it into the Android app version.'}</p>
-  <div class="row"><button class="btn" data-act="bk-copy">Copy backup</button><button class="btn" data-act="bk-show">Restore from backup</button></div>
+  <p class="sub" style="margin:0 0 8px">${(t=>t?'Last saved to a file: <b>'+esc(agoD(t))+'</b>':'Not saved to a file yet.')(ls.get('lastSaved',0))}</p>
+  <div class="row"><button class="btn pri" data-act="bk-save">💾 Save to Drive</button><button class="btn" data-act="bk-file">Restore from file</button></div>
+  <p class="note" style="margin:6px 0 10px">${IS_APP?'Save to Drive opens Android\'s save screen. Tap ☰ there and pick <b>Drive</b>, then Save.':'Save to Drive opens the share menu. Pick <b>Drive</b>, or <b>Save to Files</b> and then Google Drive.'}</p>
+  <div class="row"><button class="btn" data-act="bk-copy">Copy backup</button><button class="btn" data-act="bk-show">Restore from text</button></div>
   <div id="bkout"></div></div>`;
 }
 function renderDrawer(){
@@ -1073,6 +1091,8 @@ document.addEventListener('click',ev=>{
     const done=()=>{out.innerHTML='<p class="msg">Backup copied. Paste it somewhere safe, like your notes.</p>'};
     const manual=()=>{out.innerHTML='<p class="sub">Copy this text and keep it somewhere safe:</p><textarea id="bktxt" rows="5" readonly></textarea>';const ta=document.getElementById('bktxt');ta.value=t;ta.focus();ta.select()};
     try{if(IS_APP){window.GymApp.copy(t);done()}else navigator.clipboard.writeText(t).then(done,manual)}catch(e){manual()}return}
+  if(a==='bk-save'){saveBackupFile();return}
+  if(a==='bk-file'){const f=document.getElementById('bkfile');f.value='';f.click();return}
   if(a==='bk-show'){document.getElementById('bkout').innerHTML='<p class="sub">Paste your backup text below. This replaces the workouts, plan and profile in this app.</p><textarea id="bkin" rows="5"></textarea><button class="btn pri" data-act="bk-restore" style="margin-top:8px">Restore</button>';return}
   if(a==='bk-restore'){const v=(document.getElementById('bkin')||{}).value||'';restore(v.trim()).then(err=>{if(err){document.getElementById('bkout').insertAdjacentHTML('beforeend','<p class="msg" style="border-color:var(--red)">'+esc(err)+'</p>')}else{flash='';render();document.getElementById('bkout').innerHTML='<p class="msg">Backup restored.</p>'}});return}
   if(a==='theme'){ls.set('theme',b.dataset.v);applyTheme();render();return}
@@ -1178,6 +1198,10 @@ document.addEventListener('click',ev=>{
 
 let photoTarget=null;
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&drawerOpen)setDrawer(false)});
+document.getElementById('bkfile').addEventListener('change',ev=>{
+  const f=ev.target.files&&ev.target.files[0];if(!f)return;
+  f.text().then(t=>restore(t.trim())).then(err=>{flash=err||'Backup restored from '+f.name+'.';render();scrollTo(0,0)},()=>{flash='Could not read that file.';render()});
+});
 document.getElementById('photoin').addEventListener('change',ev=>{
   const f=ev.target.files&&ev.target.files[0],name=photoTarget;if(!f||!name)return;
   const url=URL.createObjectURL(f),img=new Image();
