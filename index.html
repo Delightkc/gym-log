@@ -757,11 +757,11 @@ function setView(){
   return `<div class="dayhead"><div><h2>Settings</h2></div></div>${flash?`<div class="msg">${esc(flash)}</div>`:''}
   <div class="card"><h3>Rest timer</h3><div class="row" style="align-items:center"><button class="btn" data-act="rest-">−</button><b class="cond" style="font-size:26px;min-width:60px;text-align:center">${fmtT(ls.get('rest',90))}</b><button class="btn" data-act="rest+">+</button><span class="sub">between sets</span></div></div>
   <div class="card"><h3>Appearance</h3><div class="seg">${[['auto','Auto'],['light','Light'],['dark','Dark']].map(([v,l])=>`<button data-act="theme" data-v="${v}" aria-pressed="${ls.get('theme','auto')===v}">${l}</button>`).join('')}</div><p class="sub" style="margin:0">Auto follows your phone's setting.</p></div>
-  <div class="card"><h3>Backup</h3><p class="sub">${IS_APP||IS_SITE?'Your workouts are saved in this '+(IS_SITE?'browser':'app')+' on this phone only. Copy a backup now and then, and keep it in your notes or email it to yourself.':'Copy all your data as text, for example to move it into the Android app version.'}</p>
+  <div class="card"><h3>Backup</h3><p class="sub">${IS_APP||IS_SITE?'Your workouts are saved in this '+(IS_SITE?'browser':'app')+' on this device only. Save a backup to Drive now and then, so you never lose them.':'Copy all your data as text, for example to move it into the Android app version.'}</p>
   ${IS_APP||IS_SITE?`<p class="sub" style="margin:0 0 8px">${(t=>t?'Last saved to a file: <b>'+esc(agoD(t))+'</b>':'Not saved to a file yet.')(ls.get('lastSaved',0))}</p>
   <div class="row"><button class="btn pri" data-act="bk-save">💾 Save to Drive</button><button class="btn" data-act="bk-file">Restore from file</button></div>
   <p class="note" style="margin:6px 0 10px">${IS_APP?'Save to Drive opens Android\'s save screen. Tap ☰ there and pick <b>Drive</b>, then Save.':(matchMedia('(pointer:coarse)').matches?'Save to Drive opens the share menu. Pick <b>Drive</b>, or <b>Save to Files</b> and then Google Drive.':'On a computer the backup file downloads. Then drag it into <b>drive.google.com</b>.')}</p>`:''}
-  <div class="row"><button class="btn" data-act="bk-copy">Copy backup</button><button class="btn" data-act="bk-show">Restore from text</button></div>
+  ${IS_APP||IS_SITE?'':'<div class="row"><button class="btn" data-act="bk-copy">Copy backup</button><button class="btn" data-act="bk-show">Restore from text</button></div>'}
   <div id="bkout"></div></div>`;
 }
 function renderDrawer(){
