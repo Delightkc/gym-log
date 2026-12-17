@@ -111,6 +111,7 @@ textarea{font:inherit;font-size:14px;width:100%;color:var(--ink);background:var(
 .sec{font-family:"Barlow Condensed";font-size:24px;margin:20px 0 8px}
 .plan.active{border:2px solid var(--red)}
 .pill{background:var(--red);color:#fff;font-size:13px;font-weight:600;padding:2px 10px;border-radius:20px}
+.pill.soft{background:var(--field);color:var(--mute);border:1px solid var(--line);font-size:12px;padding:1px 8px}
 .lvl{display:flex;align-items:center;gap:4px;margin-top:4px}.lvl i{width:22px;height:8px;border-radius:4px;background:var(--line)}.lvl i.on{background:var(--red)}.lvl span{margin-left:8px}
 .dlist{margin:4px 0 10px;padding-left:22px}.dlist li{margin:2px 0}
 .sstag{display:inline-block;font-size:12px;font-weight:700;color:#fff;background:var(--steel);border-radius:6px;padding:1px 6px;vertical-align:middle}
@@ -244,10 +245,10 @@ const fmtDate=ts=>new Date(ts).toLocaleDateString(undefined,{weekday:'short',day
 const num=v=>{const x=parseFloat(String(v).replace(',','.'));return isFinite(x)?x:null};
 const fmtW=w=>w==null?'–':(Math.round(w*100)/100)+'';
 
-let routines={},saved={},sessions=[],tab=ls.get('tab','day1'),editing=null,flash='',mode='loading';
+let kept={},routines={},saved={},sessions=[],tab=ls.get('tab','day1'),editing=null,flash='',mode='loading';
 let weights=[],wRO=null,db=null,uid=null,pending=false,undo=null,editS=null,swapOpen=null,profile=null,pdraft=null;
 const main=document.getElementById('main');
-routines=ls.get('cacheRoutines',{});sessions=ls.get('cacheSessions',[]);profile=ls.get('cacheProfile',null);weights=ls.get('cacheWeights',[]);
+routines=ls.get('cacheRoutines',{});sessions=ls.get('cacheSessions',[]);profile=ls.get('cacheProfile',null);weights=ls.get('cacheWeights',[]);kept=ls.get('cacheKept',{});
 
 const routine=d=>routines[d]||SAMPLE[d]||{name:'Day',exercises:[]};
 const isSample=d=>!routines[d];
@@ -261,7 +262,7 @@ if(!SPECIAL.includes(tab)&&!planDays().includes(tab))tab=planDays()[0];
 const draftKey=d=>'draft.'+d;
 function fullList(d,dr){
   dr=dr||ls.get(draftKey(d),null)||{ex:{}};
-  return routine(d).exercises.map((e,bi)=>{const nn=dr.swap&&dr.swap[e.n];if(!nn)return{...e,bi};const a=findEx(nn)||{n:nn,r:e.r};const o={n:a.n,s:e.s,r:a.r,from:e.n,bi};if(a.u)o.u=a.u;if(a.y)o.y=a.y;return o});
+  return routine(d).exercises.map((e,bi)=>{const nn=dr.swap&&dr.swap[e.n];if(!nn)return{...e,bi};const a=exByName(nn)||{n:nn,r:e.r};const o={n:a.n,s:e.s,r:a.r,from:e.n,bi};if(a.u)o.u=a.u;if(a.y)o.y=a.y;return o});
 }
 const tMin=t=>{const n=parseInt(t);return n>0?n:0};
 const restFor=d=>{const r=ls.get('rest',90),dr=ls.get(draftKey(d),null);return dr&&tMin(dr.time)&&timePlan(d,dr).short?Math.min(r,60):r};
@@ -362,7 +363,7 @@ function dayView(d){
     <div><h3>${esc(e.n)}</h3><span class="target">${e.s} × ${e.r}${sfx(e)}</span>${e.ss?` <span class="sstag">Superset ${esc(e.ss)}</span>`:''}<br>
     <a class="yt" href="${esc(ytUrl(e))}" target="_blank" rel="noopener">▶ Watch how on YouTube</a></div></div>
     ${e.from?`<div class="swapped">Swapped in for today instead of <b>${esc(e.from)}</b> <button class="link" data-act="unswap" data-ex="${i}">Undo</button></div>`:''}
-    <div class="row"><button class="link" data-act="swap" data-ex="${i}" aria-expanded="${swapOpen===d+i}">⇄ Swap exercise</button><button class="link" data-act="photo" data-n="${esc(e.n)}">📷 ${getPhoto(e.n)?'Change photo':'Add photo'}</button>${getPhoto(e.n)?`<button class="link" data-act="photo-rm" data-n="${esc(e.n)}">Remove photo</button>`:''}${last?`<button class="link" data-act="prog" data-n="${esc(e.n)}">↗ Progress</button>`:''}</div>
+    <div class="row"><button class="link" data-act="swap" data-ex="${i}" aria-expanded="${swapOpen===d+i}">⇄ Swap exercise${keptFor(e.from||e.n).length?` <span class="pill">${keptFor(e.from||e.n).length} saved</span>`:''}</button><button class="link" data-act="photo" data-n="${esc(e.n)}">📷 ${getPhoto(e.n)?'Change photo':'Add photo'}</button>${getPhoto(e.n)?`<button class="link" data-act="photo-rm" data-n="${esc(e.n)}">Remove photo</button>`:''}${last?`<button class="link" data-act="prog" data-n="${esc(e.n)}">↗ Progress</button>`:''}</div>
     ${swapOpen===d+i?swapPanel(d,e,i,L):''}
     <div class="last">${last?'Last time: '+last.sets.map(s=>esc(fmtW(s.w))+'×'+esc(s.r)+sfx(e)).join(', '):'No previous log'}</div>
     <div class="lbl"><span>Set</span><span>Weight (kg)</span><span>${e.u==='s'?'Seconds':e.u==='m'?'Minutes':'Reps'}</span><span></span></div>`;
@@ -467,6 +468,12 @@ const ALT=[['Chest press, machine',3,12],['Bench press, dumbbells',3,12],['Cable
 ].map(([n,s,r,u])=>({n,s,r,...(u?{u}:{})}));
 const POOL=(()=>{const m=new Map();[...ALT,...SUG,...Object.keys(SAMPLE).flatMap(d=>SAMPLE[d].exercises)].forEach(x=>{const k=x.n.toLowerCase();if(!m.has(k))m.set(k,x)});return[...m.values()]})();
 const findEx=n=>POOL.find(x=>x.n.toLowerCase()===String(n).toLowerCase());
+// Saved swaps: exercises moved out of a day and kept as a backup for another exercise. kept[main name lowercased] = [{n,s,r,u?,y?,ts}]
+const keptFor=n=>(kept[String(n).toLowerCase()]||[]).slice().sort((a,b)=>b.ts-a.ts);
+const keptFind=n=>{n=String(n).toLowerCase();for(const k in kept){const x=(kept[k]||[]).find(z=>z.n.toLowerCase()===n);if(x)return x}return null};
+const exByName=n=>findEx(n)||keptFind(n);
+function addKept(main,e){const k=main.toLowerCase(),o={n:e.n,s:e.s,r:e.r,ts:Date.now()};if(e.u)o.u=e.u;if(e.y)o.y=e.y;kept[k]=[o,...(kept[k]||[]).filter(z=>z.n.toLowerCase()!==e.n.toLowerCase())];putKept()}
+function dropKept(main,n){const k=main.toLowerCase();if(!kept[k])return;kept[k]=kept[k].filter(z=>z.n.toLowerCase()!==String(n).toLowerCase());if(!kept[k].length)delete kept[k];putKept()}
 const primary=n=>{n=String(n).toLowerCase();for(const [re,m] of MUS)if(re.test(n))return m.split(' ')[0];return null};
 function alternatives(e,L){
   const pm=primary(e.n),ms=muscles(e.n),have=new Set(L.map(x=>x.n.toLowerCase()));
@@ -476,9 +483,13 @@ function alternatives(e,L){
     .sort((a,b)=>b.sc-a.sc).slice(0,4).map(o=>o.x);
 }
 function swapPanel(d,e,i,L){
-  const alts=alternatives(e,L);
-  if(!alts.length)return`<div class="swapbox"><p class="sub">No matching alternatives for this one. You can rename it in Edit day.</p></div>`;
-  return`<div class="swapbox"><p class="sub">Works the same muscles. <b>Today</b> swaps it for this workout only. <b>Always</b> changes your plan.</p>${alts.map(x=>`<div class="sug"><a class="thumbl" href="${esc(ytUrl(x))}" target="_blank" rel="noopener" aria-label="Watch ${esc(x.n)} on YouTube">${thumb(x)}</a>
+  const main=e.from||e.n,have=new Set(L.map(x=>x.n.toLowerCase())),K=keptFor(main).filter(x=>!have.has(x.n.toLowerCase()));
+  const kn=new Set(K.map(x=>x.n.toLowerCase())),alts=alternatives(e,L).filter(x=>!kn.has(x.n.toLowerCase()));
+  if(!alts.length&&!K.length)return`<div class="swapbox"><p class="sub">No matching alternatives for this one. You can rename it in Edit day.</p></div>`;
+  const ks=K.length?`<p class="sub" style="margin:0 0 4px"><b>Your swaps</b> · newest first</p>${K.map(x=>`<div class="sug kept"><a class="thumbl" href="${esc(ytUrl(x))}" target="_blank" rel="noopener" aria-label="Watch ${esc(x.n)} on YouTube">${thumb(x)}</a>
+  <div><b>${esc(x.n)}</b> <span class="pill soft">from your plan</span><div class="sub">${x.r}${sfx(x)||' reps'} · <a class="yt" style="min-height:0" href="${esc(ytUrl(x))}" target="_blank" rel="noopener">▶ Video</a></div>
+  <div class="row"><button class="btn pri sm" data-act="swap-today" data-ex="${i}" data-n="${esc(x.n)}">Today</button><button class="btn sm" data-act="swap-always" data-ex="${i}" data-n="${esc(x.n)}">Always</button><button class="link" data-act="kept-back" data-main="${esc(main)}" data-n="${esc(x.n)}">Put back in day</button></div></div></div>`).join('')}${alts.length?'<p class="sub" style="margin:10px 0 4px"><b>Other ideas</b></p>':''}`:'';
+  return`<div class="swapbox"><p class="sub">Works the same muscles. <b>Today</b> swaps it for this workout only. <b>Always</b> changes your plan.</p>${ks}${alts.map(x=>`<div class="sug"><a class="thumbl" href="${esc(ytUrl(x))}" target="_blank" rel="noopener" aria-label="Watch ${esc(x.n)} on YouTube">${thumb(x)}</a>
   <div><b>${esc(x.n)}</b><div class="sub">${x.r}${sfx(x)||' reps'} · <a class="yt" style="min-height:0" href="${esc(ytUrl(x))}" target="_blank" rel="noopener">▶ Video</a></div>
   <div class="row"><button class="btn pri sm" data-act="swap-today" data-ex="${i}" data-n="${esc(x.n)}">Today</button><button class="btn sm" data-act="swap-always" data-ex="${i}" data-n="${esc(x.n)}">Always</button></div></div></div>`).join('')}</div>`;
 }
@@ -486,7 +497,7 @@ function swapPanel(d,e,i,L){
 
 const MNAME={chest:'chest',fdelt:'front shoulders',sdelt:'side shoulders',rdelt:'rear shoulders',tri:'triceps',bi:'biceps',fore:'forearms',lats:'back',lowback:'lower back',abs:'abs',glutes:'glutes',quads:'front thighs',hams:'hamstrings',calves:'calves'};
 const mlabel=ms=>{const t=ms.map(k=>MNAME[k]).join(', ');return t.charAt(0).toUpperCase()+t.slice(1)};
-let simShow=null,simOpen=null,simPick=null;
+let simShow=null,simOpen=null,simPick=null,simMode='swap';
 function simGroups(d){
   const L=routine(d).exercises,m=new Map(),ok=ls.get('simok.'+d,[]);
   L.forEach((e,i)=>{const k=[...muscles(e.n)].sort().join(' ');if(!k)return;if(!m.has(k))m.set(k,[]);m.get(k).push(i)});
@@ -515,8 +526,9 @@ function simView(d){
   G.forEach(g=>{
     const ms=g.k.split(' ');
     h+=`<div class="simg"><div class="sub">Same muscles: <b>${esc(mlabel(ms))}</b></div><ul>${g.idx.map(i=>`<li>${esc(L[i].n)}</li>`).join('')}</ul>`;
-    if(simOpen!==g.key){h+=`<div class="row"><button class="btn pri sm" data-act="sim-open" data-k="${esc(g.key)}">Replace one</button><button class="btn sm" data-act="sim-keep" data-k="${esc(g.key)}">Keep all</button></div></div>`;return}
-    if(simPick==null){h+=`<p class="sub">Which one do you want to remove?</p><div class="seg wrapseg" style="grid-template-columns:minmax(0,1fr)">${g.idx.map(i=>`<button data-act="sim-pick" data-i="${i}">${esc(L[i].n)}</button>`).join('')}</div><button class="link" data-act="sim-cancel">Cancel</button></div>`;return}
+    if(simOpen!==g.key){h+=`<div class="row"><button class="btn pri sm" data-act="sim-open" data-k="${esc(g.key)}" data-m="swap">Keep one as a swap</button><button class="btn sm" data-act="sim-open" data-k="${esc(g.key)}" data-m="repl">Replace one</button><button class="btn sm" data-act="sim-keep" data-k="${esc(g.key)}">Keep all</button></div></div>`;return}
+    if(simPick==null){h+=`<p class="sub">${simMode==='swap'?'Which one do you want to take out of this day? It stays saved as a swap.':'Which one do you want to remove?'}</p><div class="seg wrapseg" style="grid-template-columns:minmax(0,1fr)">${g.idx.map(i=>`<button data-act="sim-pick" data-i="${i}">${esc(L[i].n)}</button>`).join('')}</div><button class="link" data-act="sim-cancel">Cancel</button></div>`;return}
+    if(simMode==='swap'){h+=`<p class="sub">Keep <b>${esc(L[simPick].n)}</b> as a swap for:</p><div class="seg wrapseg" style="grid-template-columns:minmax(0,1fr)">${g.idx.filter(j=>j!==simPick).map(j=>`<button data-act="sim-keepas" data-i="${simPick}" data-t="${esc(L[j].n)}">${esc(L[j].n)}</button>`).join('')}</div><button class="link" data-act="sim-cancel">Cancel</button></div>`;return}
     const c=replCands(d,simPick);
     h+=`<p class="sub">Replace <b>${esc(L[simPick].n)}</b> with:</p>`;
     c.forEach(o=>{const x=o.x;h+=`<div class="sug"><a class="thumbl" href="${esc(ytUrl(x))}" target="_blank" rel="noopener" aria-label="Watch ${esc(x.n)} on YouTube">${thumb(x)}</a>
@@ -573,12 +585,13 @@ function applyTheme(){
   if(IS_APP&&window.GymApp.setBar)try{window.GymApp.setBar(v==='dark'?'#A50D26':'#C8102E')}catch(e){}
 }
 function allPhotos(){const o={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith('gym.photo.'))o[k.slice(10)]=JSON.parse(localStorage.getItem(k))}}catch(e){}return o}
-function backupText(){return JSON.stringify({app:'gymlog',v:1,routines,sessions,profile,weights,plans,rest:ls.get('rest',90),photos:allPhotos()})}
+function backupText(){return JSON.stringify({app:'gymlog',v:1,routines,sessions,profile,weights,plans,kept,rest:ls.get('rest',90),photos:allPhotos()})}
 async function restore(txt){
   let o;try{o=JSON.parse(txt)}catch(e){return 'That text is not a valid backup.'}
   if(!o||o.app!=='gymlog'||!Array.isArray(o.sessions)||typeof o.routines!=='object')return 'That text is not a Gym log backup.';
   const r={};Object.keys(o.routines).forEach(d=>{const x=o.routines[d];if(/^[a-z0-9_]{1,40}$/.test(d)&&x&&Array.isArray(x.exercises))r[d]=x});
   if(o.plans&&typeof o.plans==='object'&&o.plans.my){plans=o.plans;putPlans()}
+  if(o.kept&&typeof o.kept==='object'){const k={};Object.keys(o.kept).forEach(m=>{if(Array.isArray(o.kept[m]))k[m.toLowerCase()]=o.kept[m].filter(x=>x&&typeof x.n==='string').map(x=>({n:x.n,s:num(x.s)||3,r:num(x.r)||10,ts:num(x.ts)||Date.now(),...(x.u?{u:x.u}:{}),...(x.y?{y:x.y}:{})}))});kept=k;putKept()}
   const ss=o.sessions.filter(x=>x&&x.id&&x.ts&&Array.isArray(x.entries));
   if(o.photos&&typeof o.photos==='object')Object.keys(o.photos).forEach(k=>{const v=o.photos[k];if(typeof v==='string'&&v.startsWith('data:image/'))ls.set('photo.'+k,v)});
   if(Array.isArray(o.weights)){weights=o.weights.filter(x=>x&&typeof x.d==='string'&&/^\d{4}-\d\d-\d\d$/.test(x.d)&&num(x.w)).map(x=>({d:x.d,w:num(x.w)}));putWeights()}
@@ -872,6 +885,10 @@ async function putPlans(){
   ls.set('cachePlans',plans);
   if(mode==='cloud')try{await db.doc(`data/users/${uid}/lists/profile/plans`).set({map:plans})}catch(e){showErr()}
 }
+async function putKept(){
+  ls.set('cacheKept',kept);
+  if(mode==='cloud')try{await db.doc(`data/users/${uid}/lists/profile/swaps`).set({map:kept})}catch(e){showErr()}
+}
 async function putWeights(){
   weights.sort((a,b)=>a.d<b.d?-1:1);ls.set('cacheWeights',weights);
   if(mode==='cloud')try{await db.doc(`data/users/${uid}/lists/profile/weights`).set({list:weights})}catch(e){showErr()}
@@ -902,6 +919,7 @@ async function connect(){
       if(snap.metadata&&snap.metadata.fromCache&&!snap.docs.length)return;
       const m=snap.docs.find(x=>x.id==='me');profile=m?m.data():null;ls.set('cacheProfile',profile);
       const pd=snap.docs.find(x=>x.id==='plans');if(pd&&pd.data().map&&pd.data().map.my){plans=JSON.parse(JSON.stringify(pd.data().map));ls.set('cachePlans',plans)}
+      const kd=snap.docs.find(x=>x.id==='swaps');if(kd&&kd.data().map&&typeof kd.data().map==='object'){kept=JSON.parse(JSON.stringify(kd.data().map));ls.set('cacheKept',kept)}
       const wd=snap.docs.find(x=>x.id==='weights');if(wd&&Array.isArray(wd.data().list)){weights=wd.data().list.slice();ls.set('cacheWeights',weights)}
       if(tab!=='me')render();else if(!document.activeElement||document.activeElement.tagName!=='INPUT')render();
     },()=>{});
@@ -966,19 +984,28 @@ document.addEventListener('click',ev=>{
     const dr=getDraft(d),L=dayList(d,dr),cur=L[+b.dataset.ex],base=r.exercises[cur.bi];
     dr.swap=dr.swap||{};swapOpen=null;
     if(a==='unswap'){delete dr.swap[base.n];delete dr.ex[cur.n];saveDraft(d,dr);flash='';render();return}
-    const x=findEx(b.dataset.n);if(!x)return;
+    const x=exByName(b.dataset.n);if(!x)return;
     if(a==='swap-today'){if(cur.from)delete dr.ex[cur.n];dr.swap[base.n]=x.n;saveDraft(d,dr);flash='Swapped '+base.n+' for '+x.n+' today.';render();return}
     delete dr.swap[base.n];if(cur.from)delete dr.ex[cur.n];saveDraft(d,dr);
     const o={n:x.n,s:base.s,r:x.r};if(x.u)o.u=x.u;
     flash='Replaced '+base.n+' with '+x.n+' in your plan.';
+    if(keptFor(base.n).some(z=>z.n===x.n)){const rest=keptFor(base.n).filter(z=>z.n!==x.n),k=x.n.toLowerCase(),bo={n:base.n,s:base.s,r:base.r,ts:Date.now()};if(base.u)bo.u=base.u;if(base.y)bo.y=base.y;
+      delete kept[base.n.toLowerCase()];const nm=new Set([bo.n.toLowerCase()]);kept[k]=[bo,...rest,...(kept[k]||[])].filter(z=>!nm.has(z.n.toLowerCase())||z===bo?(nm.add(z.n.toLowerCase()),true):false);putKept();flash+=' '+base.n+' is now saved as its swap.'}
     putRoutine(d,{name:r.name,exercises:r.exercises.map((e,j)=>j===cur.bi?o:e)});return}
   if(a==='progm'){progM=b.dataset.v;render();return}
   if(a==='prog'){progEx=b.dataset.n;tab='hist';ls.set('tab',tab);render();scrollTo(0,0);return}
   if(a==='sim-show'){simShow=simShow===d?null:d;simOpen=null;simPick=null;render();return}
-  if(a==='sim-open'){simOpen=b.dataset.k;simPick=null;render();return}
+  if(a==='sim-open'){simOpen=b.dataset.k;simMode=b.dataset.m||'repl';simPick=null;render();return}
   if(a==='sim-cancel'){simOpen=null;simPick=null;render();return}
   if(a==='sim-pick'){simPick=+b.dataset.i;render();return}
   if(a==='sim-keep'){const ok=ls.get('simok.'+d,[]);ok.push(b.dataset.k);ls.set('simok.'+d,ok);simOpen=null;render();return}
+  if(a==='sim-keepas'){const i=+b.dataset.i,old=r.exercises[i],t=b.dataset.t;if(!old||!t)return;
+    addKept(t,old);const dr=getDraft(d);if(dr.swap)delete dr.swap[old.n];saveDraft(d,dr);
+    simOpen=null;simPick=null;flash=old.n+' is now saved as a swap for '+t+'. Tap Swap exercise on '+t+' to find it.';
+    putRoutine(d,{name:r.name,exercises:r.exercises.filter((e,j)=>j!==i)});return}
+  if(a==='kept-back'){const x=keptFind(b.dataset.n);if(!x)return;const o={n:x.n,s:x.s,r:x.r};if(x.u)o.u=x.u;if(x.y)o.y=x.y;
+    const mi=r.exercises.findIndex(e=>e.n.toLowerCase()===b.dataset.main.toLowerCase()),ex=r.exercises.slice();ex.splice(mi<0?ex.length:mi+1,0,o);
+    dropKept(b.dataset.main,x.n);swapOpen=null;flash=x.n+' is back in Day '+dayNo(d)+'.';putRoutine(d,{name:r.name,exercises:ex});return}
   if(a==='sim-use'){const i=+b.dataset.i,old=r.exercises[i],x=findEx(b.dataset.n);if(!old||!x)return;
     const o={n:x.n,s:old.s,r:x.r};if(x.u)o.u=x.u;
     const dr=getDraft(d);if(dr.swap)delete dr.swap[old.n];saveDraft(d,dr);
