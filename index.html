@@ -261,7 +261,8 @@ function kcalEx(e,sets,bw,rest){const n=(sets||[]).length;if(!n)return 0;bw=bw||
   return metFor(e.n)*bw*secs/3600+lift}
 const kcalSess=s=>s.kcal!=null?s.kcal:Math.round(s.entries.reduce((a,e)=>a+kcalEx(e,e.sets,s.bw),0));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const ls={get(k,d){try{const v=localStorage.getItem('gym.'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem('gym.'+k,JSON.stringify(v))}catch(e){}}};
+const SYNC_MAP={cacheRoutines:'routines',cacheProfile:'profile',cachePlans:'plans',cacheKept:'kept',cacheWeights:'weights',cacheSessions:'sessions',rest:'rest',plan:'plan',stepGoal:'stepGoal'};
+const ls={get(k,d){try{const v=localStorage.getItem('gym.'+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){let ch=false;try{const t=JSON.stringify(v),o=localStorage.getItem('gym.'+k);ch=(o!==null||!k.startsWith('cache'))&&o!==t;localStorage.setItem('gym.'+k,t)}catch(e){}if(ch&&SYNC_MAP[k]&&window.__syncTouch)window.__syncTouch(SYNC_MAP[k])}};
 const fmtDate=ts=>new Date(ts).toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
 const num=v=>{const x=parseFloat(String(v).replace(',','.'));return isFinite(x)?x:null};
 const fmtW=w=>w==null?'–':(Math.round(w*100)/100)+'';
@@ -652,7 +653,7 @@ const stepState=()=>{if(IS_SITE)return'ok';try{return IS_APP&&window.GymApp.step
 function loadSteps(){if(IS_APP&&stepState()==='ok')try{window.GymApp.loadSteps(7)}catch(e){}}
 window.onSteps=o=>{steps=o;if(tab==='me')render();else headStats()};
 window.onStepsPermission=ok=>{stepsAsked=true;if(ok)loadSteps();render()};
-window.onAppResume=()=>{applyTheme();loadSteps()};
+window.onAppResume=()=>{applyTheme();loadSteps();schedSync(500)};
 // Website version: steps are typed in, pasted from an iPhone Shortcut, or passed as #steps=1234
 const siteSteps=()=>ls.get('siteSteps',{});
 function setSiteSteps(d,n){const o=siteSteps();if(n>0)o[d]=Math.min(200000,Math.round(n));else delete o[d];const k=Object.keys(o).sort().reverse().slice(0,400),o2={};k.forEach(x=>o2[x]=o[x]);ls.set('siteSteps',o2)}
@@ -742,6 +743,7 @@ function setView(){
   return `<div class="dayhead"><div><h2>Settings</h2></div></div>
   <div class="card"><h3>Rest timer</h3><div class="row" style="align-items:center"><button class="btn" data-act="rest-">−</button><b class="cond" style="font-size:26px;min-width:60px;text-align:center">${fmtT(ls.get('rest',90))}</b><button class="btn" data-act="rest+">+</button><span class="sub">between sets</span></div></div>
   <div class="card"><h3>Appearance</h3><div class="seg">${[['auto','Auto'],['light','Light'],['dark','Dark']].map(([v,l])=>`<button data-act="theme" data-v="${v}" aria-pressed="${ls.get('theme','auto')===v}">${l}</button>`).join('')}</div><p class="sub" style="margin:0">Auto follows your phone's setting.</p></div>
+  ${syncView()}
   <div class="card"><h3>Backup</h3><p class="sub">${IS_APP||IS_SITE?'Your workouts are saved in this '+(IS_SITE?'browser':'app')+' on this phone only. Copy a backup now and then, and keep it in your notes or email it to yourself.':'Copy all your data as text, for example to move it into the Android app version.'}</p>
   <div class="row"><button class="btn" data-act="bk-copy">Copy backup</button><button class="btn" data-act="bk-show">Restore from backup</button></div>
   <div id="bkout"></div></div>`;
@@ -923,41 +925,145 @@ function histView(){
 /* ---------- storage ---------- */
 function cache(){ls.set('cacheRoutines',routines);ls.set('cacheSessions',sessions)}
 async function putRoutine(d,r){
-  routines[d]=r;cache();render();
+  routines[d]=r;window.__syncTouch&&__syncTouch('routines');cache();render();
   if(mode==='cloud')try{await db.doc(`data/users/${uid}/lists/routines/${d}`).set(r)}catch(e){showErr()}
 }
 async function putSession(s){
-  sessions.unshift(s);sessions.sort((a,b)=>b.ts-a.ts);cache();
+  window.__syncTouch&&__syncTouch('sessions');sessions.unshift(s);sessions.sort((a,b)=>b.ts-a.ts);cache();
   if(mode==='cloud')try{await db.doc(`data/users/${uid}/lists/sessions/${s.id}`).set(s)}catch(e){showErr()}
 }
 async function updSession(s){
-  sessions=sessions.map(z=>z.id===s.id?s:z).sort((a,b)=>b.ts-a.ts);cache();
+  s.mt=Date.now();window.__syncTouch&&__syncTouch('sessions');sessions=sessions.map(z=>z.id===s.id?s:z).sort((a,b)=>b.ts-a.ts);cache();
   if(mode==='cloud')try{await db.doc(`data/users/${uid}/lists/sessions/${s.id}`).set(s)}catch(e){showErr()}
 }
 async function delSession(id){
+  {const dl=ls.get('deleted',{});dl[id]=Date.now();ls.set('deleted',dl);window.__syncTouch&&__syncTouch('sessions')}
   sessions=sessions.filter(s=>s.id!==id);cache();render();
   if(mode==='cloud')try{await db.doc(`data/users/${uid}/lists/sessions/${id}`).delete()}catch(e){showErr()}
 }
 async function putPlans(){
-  ls.set('cachePlans',plans);
+  window.__syncTouch&&__syncTouch('plans');ls.set('cachePlans',plans);
   if(mode==='cloud')try{await db.doc(`data/users/${uid}/lists/profile/plans`).set({map:plans})}catch(e){showErr()}
 }
 async function putKept(){
-  ls.set('cacheKept',kept);
+  window.__syncTouch&&__syncTouch('kept');ls.set('cacheKept',kept);
   if(mode==='cloud')try{await db.doc(`data/users/${uid}/lists/profile/swaps`).set({list:kept})}catch(e){showErr()}
 }
 async function putWeights(){
-  weights.sort((a,b)=>a.d<b.d?-1:1);ls.set('cacheWeights',weights);
+  window.__syncTouch&&__syncTouch('weights');weights.sort((a,b)=>a.d<b.d?-1:1);ls.set('cacheWeights',weights);
   if(mode==='cloud')try{await db.doc(`data/users/${uid}/lists/profile/weights`).set({list:weights})}catch(e){showErr()}
 }
 const todayStr=()=>{const t=new Date();return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`};
 const dOf=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
 function logWeight(w,d){d=d||todayStr();weights=weights.filter(x=>x.d!==d);weights.push({d,w});putWeights()}
 async function putProfile(p){
-  profile=p;ls.set('cacheProfile',p);
+  window.__syncTouch&&__syncTouch('profile');profile=p;ls.set('cacheProfile',p);
   if(mode==='cloud')try{await db.doc(`data/users/${uid}/lists/profile/me`).set(p)}catch(e){showErr()}
 }
 function showErr(){flash='Could not save to your account just now. Check your connection.';render()}
+
+/* ---------- Google Drive backup + sync ----------
+   The user deploys a small Apps Script (GS_CODE) in their own Google account. The app POSTs {key,op} as text/plain
+   (no CORS preflight). Data: one JSON snapshot. Merge: sections are last-write-wins by mt[section];
+   sessions are merged by id (newest mt/ts wins) with tombstones for deletes. */
+const GS_CODE="// Gym log: backup and sync to your own Google Drive.\n// Paste this whole file into a new Apps Script project (script.google.com),\n// then Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone).\n// The app sends KEY with every request; without it nothing is read or written.\nconst KEY = '%KEY%';\nconst FOLDER = 'Gym log backups';\nconst FILE = 'Gym log sync.json';\nconst KEEP_DAYS = 30;\n\nfunction doPost(e) {\n  let body;\n  try { body = JSON.parse(e.postData.contents); } catch (err) { return out_({ ok: false, error: 'bad' }); }\n  if (!body || body.key !== KEY) return out_({ ok: false, error: 'key' });\n  const folder = folder_();\n  if (body.op === 'get') {\n    const it = folder.getFilesByName(FILE);\n    const text = it.hasNext() ? it.next().getBlob().getDataAsString() : '';\n    return out_({ ok: true, data: text ? JSON.parse(text) : {} });\n  }\n  if (body.op === 'put' && body.data && body.data.app === 'gymlog') {\n    const lock = LockService.getScriptLock();\n    lock.waitLock(20000);\n    try {\n      const text = JSON.stringify(body.data);\n      save_(folder, FILE, text);\n      const day = 'Gym log ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd') + '.json';\n      save_(folder, day, text);\n      prune_(folder);\n      return out_({ ok: true });\n    } finally {\n      lock.releaseLock();\n    }\n  }\n  return out_({ ok: false, error: 'op' });\n}\n\nfunction doGet() { return out_({ ok: true, app: 'gymlog' }); }\n\nfunction folder_() {\n  const it = DriveApp.getFoldersByName(FOLDER);\n  return it.hasNext() ? it.next() : DriveApp.createFolder(FOLDER);\n}\nfunction save_(folder, name, text) {\n  const it = folder.getFilesByName(name);\n  if (it.hasNext()) it.next().setContent(text); else folder.createFile(name, text, MimeType.PLAIN_TEXT);\n}\n// Keeps one copy per day for the last KEEP_DAYS days. Older copies go to the Drive bin.\nfunction prune_(folder) {\n  const days = [];\n  const it = folder.getFiles();\n  while (it.hasNext()) { const f = it.next(); if (/^Gym log \\d{4}-\\d\\d-\\d\\d\\.json$/.test(f.getName())) days.push(f); }\n  days.sort((a, b) => (a.getName() < b.getName() ? 1 : -1));\n  days.slice(KEEP_DAYS).forEach(f => f.setTrashed(true));\n}\nfunction out_(o) {\n  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);\n}\n";
+const SYNC_ON=IS_APP||IS_SITE;
+let syncApplying=false,syncTimer=null,syncBusy=false,syncAgain=false,syncMsg='';
+const syncCfg=()=>ls.get('sync',null);
+const SYNC_SECS=['routines','profile','plans','kept','weights','rest','plan','stepGoal','photos'];
+window.__syncTouch=sec=>{if(syncApplying||!SYNC_ON)return;const m=ls.get('mt',{});m[sec]=Date.now();ls.set('mt',m);schedSync(4000)};
+function schedSync(ms){if(!SYNC_ON||!syncCfg())return;clearTimeout(syncTimer);syncTimer=setTimeout(()=>syncNow(),ms)}
+function localSnap(){return{app:'gymlog',v:2,at:Date.now(),mt:ls.get('mt',{}),routines,profile,plans,kept,weights,rest:ls.get('rest',90),plan:activePlan,stepGoal:ls.get('stepGoal',8000),photos:allPhotos(),sessions,deleted:ls.get('deleted',{})}}
+async function syncCall(c,body){
+  const r=await fetch(c.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,key:c.key}),redirect:'follow',cache:'no-store'});
+  const t=await r.text();let o;try{o=JSON.parse(t)}catch(e){throw new Error(/<html|<!doctype/i.test(t)?'access':'bad')}
+  if(!o.ok)throw new Error(o.error||'bad');return o;
+}
+function syncMerge(R){
+  const L=ls.get('mt',{}),RM=(R&&R.mt)||{};let push=false,changed=false;
+  syncApplying=true;
+  try{
+    const take=(sec,fn)=>{const r=RM[sec]||0,l=L[sec]||0;if(r>l&&R[sec]!==undefined){if(fn(R[sec])!==false){L[sec]=r;changed=true}}else if(l>r)push=true};
+    take('routines',v=>{if(!v||typeof v!=='object')return false;routines=v});
+    take('profile',v=>{profile=v;ls.set('cacheProfile',v)});
+    take('plans',v=>{if(!v||!v.my)return false;plans=v;ls.set('cachePlans',v)});
+    take('kept',v=>{kept=normKept(v);ls.set('cacheKept',kept)});
+    take('weights',v=>{if(!Array.isArray(v))return false;weights=v;ls.set('cacheWeights',v)});
+    take('rest',v=>{if(!(v>0))return false;ls.set('rest',v)});
+    take('stepGoal',v=>{if(!(v>0))return false;ls.set('stepGoal',v)});
+    take('photos',v=>{if(!v||typeof v!=='object')return false;Object.keys(allPhotos()).forEach(k=>{try{localStorage.removeItem('gym.photo.'+k)}catch(e){}});
+      Object.keys(v).forEach(k=>{if(typeof v[k]==='string'&&v[k].startsWith('data:image/'))ls.set('photo.'+k,v[k])})});
+    take('plan',v=>{if(!planOf(v))return false;activePlan=v;ls.set('plan',v)});
+    const ld=ls.get('deleted',{}),rd=(R&&R.deleted)||{},del={...rd};Object.keys(ld).forEach(id=>{del[id]=Math.max(ld[id],rd[id]||0);if(!rd[id])push=true});
+    const map=new Map(),ver=x=>x.mt||x.ts||0;
+    ((R&&R.sessions)||[]).forEach(x=>{if(x&&x.id&&Array.isArray(x.entries))map.set(x.id,x)});
+    const have=new Set(sessions.map(x=>x.id));
+    sessions.forEach(x=>{const r=map.get(x.id);if(!r){if(!del[x.id])push=true;map.set(x.id,x)}else if(ver(x)>ver(r)){map.set(x.id,x);push=true}else if(ver(r)>ver(x))changed=true});
+    map.forEach((x,id)=>{if(!have.has(id)&&!del[id])changed=true});
+    sessions=[...map.values()].filter(x=>!del[x.id]).sort((a,b)=>b.ts-a.ts);
+    ls.set('deleted',del);cache();ls.set('mt',L);
+  }finally{syncApplying=false}
+  return{push,changed};
+}
+async function syncNow(manual,first){
+  const c=syncCfg();if(!SYNC_ON||!c||!c.url)return false;
+  if(syncBusy){syncAgain=true;return false}
+  syncBusy=true;let ok=false;
+  try{
+    const R=(await syncCall(c,{op:'get'})).data||{};
+    if(R.app!=='gymlog'){const m=ls.get('mt',{}),now=Date.now();SYNC_SECS.forEach(k=>{if(!m[k])m[k]=now});ls.set('mt',m)}
+    const {push,changed}=R.app==='gymlog'?syncMerge(R):{push:true,changed:false};
+    if(push||R.app!=='gymlog')await syncCall(c,{op:'put',data:localSnap()});
+    c.last=Date.now();c.err='';ls.set('sync',c);ok=true;
+    if(changed||tab==='set'||manual)render();
+  }catch(e){
+    c.err=e&&e.message==='key'?'key':e&&e.message==='access'?'access':navigator.onLine===false?'offline':'net';ls.set('sync',c);
+    if(tab==='set'||manual)render();
+  }finally{syncBusy=false;if(syncAgain){syncAgain=false;schedSync(1500)}}
+  return ok;
+}
+const newSyncKey=()=>{const a=new Uint8Array(18);crypto.getRandomValues(a);return btoa(String.fromCharCode(...a)).replace(/[+/=]/g,c=>({'+':'-','/':'_','=':''})[c])};
+const syncKeyDraft=()=>{let k=ls.get('syncKeyDraft','');if(!k){k=newSyncKey();ls.set('syncKeyDraft',k)}return k};
+const syncLinkCode=c=>'GYMLOG-SYNC:'+btoa(JSON.stringify({u:c.url,k:c.key}));
+function parseSyncCode(t){const m=String(t||'').trim().match(/GYMLOG-SYNC:([A-Za-z0-9+/=]+)/);if(!m)return null;try{const o=JSON.parse(atob(m[1]));return o.u&&o.k?{url:o.u,key:o.k}:null}catch(e){return null}}
+const ago=ts=>{const m=Math.round((Date.now()-ts)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' h ago':new Date(ts).toLocaleDateString(undefined,{day:'numeric',month:'short'})};
+let syncStep=null;
+function syncView(){
+  if(!SYNC_ON)return'';
+  const c=syncCfg();
+  const errTxt={key:'The secret key doesn\'t match the script. Copy the script again and redeploy it, or use the link code from your other phone.',access:'Google refused the request. In the deployment, set "Who has access" to Anyone, then copy the new Web app URL.',offline:'You\'re offline. It will sync when you\'re back online.',net:'Couldn\'t reach Google Drive just now. It will try again.'};
+  if(c&&c.url)return`<div class="card"><h3>Google Drive backup &amp; sync</h3>
+    <div class="stepbig"><b style="font-size:22px">${c.err?'⚠️ Not synced':'✓ On'}</b><span>${c.last?'last synced '+esc(ago(c.last)):'not synced yet'}</span></div>
+    ${c.err?`<p class="msg" style="border-color:var(--red)">${esc(errTxt[c.err]||errTxt.net)}</p>`:''}
+    <p class="sub">Saves to the "Gym log backups" folder in your Google Drive after every change, and keeps one copy per day for 30 days. Your other phone gets the changes when you open the app there.</p>
+    <div class="row"><button class="btn pri" data-act="sync-now">Sync now</button><button class="btn" data-act="sync-link">Link another phone</button><button class="link" data-act="sync-off">Turn off</button></div>
+    <div id="syncout">${syncMsg}</div></div>`;
+  const key=syncKeyDraft();
+  return`<div class="card"><h3>Google Drive backup &amp; sync</h3>
+  <p class="sub">Back up automatically to your own Google Drive, and keep your Android app and iPhone in sync. Nothing goes to anyone else.</p>
+  ${syncStep==='code'?`<p class="sub"><b>Already set up on your other phone?</b> There, open Settings → Link another phone, copy the code, and paste it here.</p>
+    <input id="synccode" placeholder="GYMLOG-SYNC:…" aria-label="Link code"><div class="row" style="margin-top:8px"><button class="btn pri" data-act="sync-usecode">Connect</button><button class="link" data-act="sync-step" data-v="">Back</button></div>`
+  :syncStep==='setup'?`<ol class="tips" style="padding-left:20px">
+    <li>Tap <b>Copy script</b>. It already has your own secret key in it.<div class="row" style="margin:6px 0"><button class="btn sm" data-act="sync-copyscript">Copy script</button></div></li>
+    <li>Open <b>script.google.com</b> (easiest on a computer), sign in, and tap <b>New project</b>.</li>
+    <li>Delete the sample text, paste the script, and tap 💾 <b>Save</b>.</li>
+    <li>Tap <b>Deploy → New deployment</b>, choose type <b>Web app</b>. Set <b>Execute as: Me</b> and <b>Who has access: Anyone</b>. Tap <b>Deploy</b>.</li>
+    <li>Google asks for permission. Tap <b>Authorize access</b>, pick your account. If it says "Google hasn't verified this app", tap <b>Advanced → Go to … (unsafe)</b>. It's safe: it's your own script.</li>
+    <li>Copy the <b>Web app URL</b> (ends with /exec), paste it below and tap <b>Connect</b>.</li></ol>
+    <input id="syncurl" placeholder="https://script.google.com/macros/s/…/exec" aria-label="Web app URL">
+    <div class="row" style="margin-top:8px"><button class="btn pri" data-act="sync-connect">Connect</button><button class="link" data-act="sync-step" data-v="">Back</button></div>
+    <textarea id="syncscript" readonly hidden></textarea>`
+  :`<div class="row"><button class="btn pri" data-act="sync-step" data-v="setup">Set up (about 5 min)</button><button class="btn" data-act="sync-step" data-v="code">I have a link code</button></div>`}
+  <div id="syncout">${syncMsg}</div></div>`;
+}
+async function syncStart(cfg){
+  ls.set('sync',{url:cfg.url,key:cfg.key,last:0,err:''});syncMsg='<p class="msg">Connecting to Google Drive…</p>';render();
+  const ok=await syncNow(true,true);const c=syncCfg();
+  if(ok){syncStep=null;syncMsg='<p class="msg">Connected. Your data is backed up to Google Drive.</p>';ls.set('syncKeyDraft','');render();return}
+  const e=c&&c.err;ls.set('sync',null);
+  syncMsg=`<p class="msg" style="border-color:var(--red)">${e==='key'?'The secret key in the script doesn\'t match. Copy the script again, paste it over the old one, and deploy a new version.':e==='access'?'Google refused the request. Check that "Who has access" is set to Anyone, then copy the Web app URL again.':'Couldn\'t reach your script. Check the URL and your connection, then try again.'}</p>`;render();
+}
+function copyText(t,done,fail){try{if(IS_APP){window.GymApp.copy(t);done()}else navigator.clipboard.writeText(t).then(done,fail)}catch(e){fail()}}
 
 async function connect(){
   let done=false;
@@ -1069,6 +1175,20 @@ document.addEventListener('click',ev=>{
     simOpen=null;simPick=null;flash='Replaced '+old.n+' with '+x.n+'.';
     putRoutine(d,{name:r.name,exercises:r.exercises.map((e,j)=>j===i?o:e)});return}
   if(a==='strdone'){const dr=getDraft(d),st=new Set(dr.st||[]),n=b.dataset.n;st.has(n)?st.delete(n):st.add(n);dr.st=[...st];saveDraft(d,dr);b.setAttribute('aria-pressed',st.has(n));return}
+  if(a==='sync-step'){syncStep=b.dataset.v||null;syncMsg='';render();return}
+  if(a==='sync-copyscript'){const t=GS_CODE.replace('%KEY%',syncKeyDraft()),out=document.getElementById('syncout');
+    copyText(t,()=>{out.innerHTML='<p class="msg">Script copied. Now paste it in script.google.com.</p>'},()=>{const ta=document.getElementById('syncscript');ta.hidden=false;ta.value=t;ta.rows=8;ta.select();out.innerHTML='<p class="msg">Copying didn\'t work. Select all the text in the box and copy it.</p>'});return}
+  if(a==='sync-connect'){const u=((document.getElementById('syncurl')||{}).value||'').trim();
+    if(!/^https:\/\/script\.google(usercontent)?\.com\/.+\/exec$/.test(u)){document.getElementById('syncout').innerHTML='<p class="msg" style="border-color:var(--red)">That doesn\'t look like a Web app URL. It starts with https://script.google.com/ and ends with /exec.</p>';return}
+    document.activeElement&&document.activeElement.blur();syncStart({url:u,key:syncKeyDraft()});return}
+  if(a==='sync-usecode'){const c=parseSyncCode((document.getElementById('synccode')||{}).value);
+    if(!c){document.getElementById('syncout').innerHTML='<p class="msg" style="border-color:var(--red)">That code isn\'t right. Copy it again from your other phone.</p>';return}
+    document.activeElement&&document.activeElement.blur();syncStart(c);return}
+  if(a==='sync-now'){syncMsg='';syncNow(true);return}
+  if(a==='sync-link'){const c=syncCfg(),out=document.getElementById('syncout');if(!c)return;const code=syncLinkCode(c);
+    copyText(code,()=>{out.innerHTML='<p class="msg">Link code copied. On your other phone open Settings → Google Drive backup &amp; sync → I have a link code, and paste it. Keep this code private.</p>'},()=>{out.innerHTML='<p class="msg">Copy this code to your other phone. Keep it private.</p><textarea rows="3" readonly style="width:100%">'+esc(code)+'</textarea>'});return}
+  if(a==='sync-off'){if(!b.dataset.arm){b.dataset.arm=1;b.textContent='Tap again to turn off';setTimeout(()=>{if(b.isConnected){delete b.dataset.arm;b.textContent='Turn off'}},3000);return}
+    ls.set('sync',null);syncMsg='<p class="msg">Sync is off. Your data stays on this phone, and the copies in Google Drive stay too.</p>';render();return}
   if(a==='bk-copy'){const t=backupText(),out=document.getElementById('bkout');
     const done=()=>{out.innerHTML='<p class="msg">Backup copied. Paste it somewhere safe, like your notes.</p>'};
     const manual=()=>{out.innerHTML='<p class="sub">Copy this text and keep it somewhere safe:</p><textarea id="bktxt" rows="5" readonly></textarea>';const ta=document.getElementById('bktxt');ta.value=t;ta.focus();ta.select()};
@@ -1091,7 +1211,7 @@ document.addEventListener('click',ev=>{
     try{navigator.clipboard.readText().then(ok,()=>{flash='Could not paste. Type the number in instead.';render()})}catch(e){flash='Could not paste. Type the number in instead.';render()}return}
   if(a==='steps-reload'){steps=null;render();loadSteps();return}
   if(a==='photo'){photoTarget=b.dataset.n;const pi=document.getElementById('photoin');pi.value='';pi.click();return}
-  if(a==='photo-rm'){try{localStorage.removeItem('gym.'+photoKey(b.dataset.n))}catch(e){}render();return}
+  if(a==='photo-rm'){try{localStorage.removeItem('gym.'+photoKey(b.dataset.n))}catch(e){}window.__syncTouch&&__syncTouch('photos');render();return}
   if(a==='w-add'){const inp=document.getElementById('wnew'),v=num(inp&&inp.value);if(!(v>=20&&v<=400)){inp&&inp.focus();return}
     logWeight(Math.round(v*10)/10);if(profile){putProfile({...profile,w:Math.round(v*10)/10})}else putProfile({sex:'f',goal:'fat',focus:[],w:Math.round(v*10)/10});pdraft=null;document.activeElement&&document.activeElement.blur();render();return}
   if(a==='w-del'){if(!b.dataset.arm){b.dataset.arm=1;b.textContent='Tap again';setTimeout(()=>{if(b.isConnected){delete b.dataset.arm;b.textContent='Delete'}},3000);return}
@@ -1184,11 +1304,12 @@ document.getElementById('photoin').addEventListener('change',ev=>{
   img.onload=()=>{const S=240,c=document.createElement('canvas');c.width=S;c.height=S;const g=c.getContext('2d'),m=Math.min(img.width,img.height);
     g.drawImage(img,(img.width-m)/2,(img.height-m)/2,m,m,0,0,S,S);URL.revokeObjectURL(url);
     let d;try{d=c.toDataURL('image/jpeg',.8)}catch(e){return}
-    try{localStorage.setItem('gym.'+photoKey(name),JSON.stringify(d));flash='Photo added to '+name+'.'}catch(e){flash='Could not save the photo. Your phone storage for this app may be full.'}
+    try{localStorage.setItem('gym.'+photoKey(name),JSON.stringify(d));flash='Photo added to '+name+'.';window.__syncTouch&&__syncTouch('photos')}catch(e){flash='Could not save the photo. Your phone storage for this app may be full.'}
     render()};
   img.onerror=()=>{URL.revokeObjectURL(url);flash='That file could not be opened as a picture.';render()};
   img.src=url;
 });
+if(SYNC_ON){setTimeout(()=>syncNow(),1500);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')schedSync(500)})}
 if(IS_SITE){stepsFromHash();window.addEventListener('hashchange',()=>{stepsFromHash();render()})}
 applyTheme();render();connect();
 if(IS_APP){window.addEventListener('focus',applyTheme);loadSteps()}
