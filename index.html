@@ -31,7 +31,8 @@ header{background:var(--redd);color:#fff;padding:14px 16px 0}
 .brand{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .brand h1{margin:0;font-size:34px;line-height:1.05}
 .store{font-size:13px;opacity:.85}
-.store.wk{color:#fff;opacity:1;text-align:right;line-height:1.2;min-height:40px;padding:2px 0 2px 8px;border-radius:8px}.store.wk b{font-family:"Barlow Condensed",Barlow,sans-serif;font-size:19px;display:block}.store.wk span{font-size:12px;opacity:.85}
+.brand h1{white-space:nowrap}
+.store.wk{color:#fff;opacity:1;text-align:right;white-space:nowrap;line-height:1.2;min-height:40px;padding:2px 0 2px 8px;border-radius:8px}.store.wk b{font-family:"Barlow Condensed",Barlow,sans-serif;font-size:19px;display:block}.store.wk span{font-size:12px;opacity:.85}
 nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-top:12px}
 nav button{color:#fff;opacity:.75;border-radius:10px 10px 0 0;font-family:"Barlow Condensed";font-size:19px;font-weight:700;min-height:48px;padding:0 2px}
 nav button[aria-selected=true]{opacity:1;background:var(--bg);color:var(--ink)}
@@ -158,7 +159,7 @@ textarea{font:inherit;font-size:14px;width:100%;color:var(--ink);background:var(
 </head>
 <body>
 <header><div class="wrap">
-  <div class="brand"><button id="menubtn" data-act="menu" aria-label="Open menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button><div style="flex:1"><h1>Gym log</h1><div class="store" id="plannm"></div></div><button class="store wk" id="store" data-tab="hist" aria-label="This week's workouts. Opens History">Loading…</button></div>
+  <div class="brand"><button id="menubtn" data-act="menu" aria-label="Open menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button><div style="flex:1"><h1>Gym log</h1><div class="store" id="plannm"></div></div><button class="store wk" id="hsteps" data-tab="me" hidden aria-label="Today's steps. Opens Me"></button><button class="store wk" id="store" data-tab="hist" aria-label="This week's workouts. Opens History">Loading…</button></div>
   <nav role="tablist" id="tabs"></nav>
 </div></header>
 <main class="wrap" id="main"><p class="empty">Loading your workouts…</p></main>
@@ -338,6 +339,18 @@ function prs(){
   return Object.values(m).sort((a,b)=>a.n.localeCompare(b.n));
 }
 
+function headStats(){
+  const st=document.getElementById('store'),hs=document.getElementById('hsteps');if(!st)return;
+  if(mode==='loading')st.textContent='Loading…';
+  else{const now=new Date(),mon=new Date(now.getFullYear(),now.getMonth(),now.getDate()-((now.getDay()+6)%7)).getTime(),wk=sessions.filter(x=>x.ts>=mon),goal=planDays().length,kc=wk.reduce((t,x)=>t+kcalSess(x),0);
+    st.innerHTML=`<b>${wk.length>=goal?'✓ ':''}${wk.length}/${goal} this week</b><span>workouts${kc?'<br>~'+kc.toLocaleString()+' kcal':''}</span>`}
+  let n=null;
+  if(IS_SITE)n=siteSteps()[todayStr()]||0;
+  else if(IS_APP&&stepState()==='ok'&&steps&&steps.days&&steps.days[0]&&steps.days[0].date===todayStr())n=Math.max(0,steps.days[0].steps);
+  if(n==null){hs.hidden=true;return}
+  const g=ls.get('stepGoal',8000);hs.hidden=false;
+  hs.innerHTML=`<b>${n>=g?'✓ ':''}${n.toLocaleString()}</b><span>steps today</span>`;
+}
 function render(){
   const ae=document.activeElement;
   if(ae&&ae.tagName==='INPUT'&&main.contains(ae)){pending=true;return}
@@ -349,9 +362,7 @@ function render(){
   document.getElementById('plannm').textContent=(planOf(activePlan)||plans.my).name;
   renderDrawer();
   const st=document.getElementById('store');
-  if(mode==='loading')st.textContent='Loading…';
-  else{const now=new Date(),mon=new Date(now.getFullYear(),now.getMonth(),now.getDate()-((now.getDay()+6)%7)).getTime(),wk=sessions.filter(x=>x.ts>=mon),goal=PDs.length,kc=wk.reduce((t,x)=>t+kcalSess(x),0);
-    st.innerHTML=`<b>${wk.length>=goal?'✓ ':''}${wk.length} of ${goal}</b><span>workouts this week${kc?' · ~'+kc.toLocaleString()+' kcal':''}</span>`}
+  headStats();
   if(tab==='hist')main.innerHTML=histView();
   else if(tab==='me')main.innerHTML=meView();
   else if(tab==='plans')main.innerHTML=plansView();
@@ -630,9 +641,9 @@ async function restore(txt){
 let steps=null,stepsAsked=false,stepSel=0;
 const stepState=()=>{if(IS_SITE)return'ok';try{return IS_APP&&window.GymApp.stepsStatus?window.GymApp.stepsStatus():'none'}catch(e){return'none'}};
 function loadSteps(){if(IS_APP&&stepState()==='ok')try{window.GymApp.loadSteps(7)}catch(e){}}
-window.onSteps=o=>{steps=o;if(tab==='me')render()};
+window.onSteps=o=>{steps=o;if(tab==='me')render();else headStats()};
 window.onStepsPermission=ok=>{stepsAsked=true;if(ok)loadSteps();render()};
-window.onAppResume=()=>{applyTheme();if(tab==='me')loadSteps()};
+window.onAppResume=()=>{applyTheme();loadSteps()};
 // Website version: steps are typed in, pasted from an iPhone Shortcut, or passed as #steps=1234
 const siteSteps=()=>ls.get('siteSteps',{});
 function setSiteSteps(d,n){const o=siteSteps();if(n>0)o[d]=Math.min(200000,Math.round(n));else delete o[d];const k=Object.keys(o).sort().reverse().slice(0,400),o2={};k.forEach(x=>o2[x]=o[x]);ls.set('siteSteps',o2)}
