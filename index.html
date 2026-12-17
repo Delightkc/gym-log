@@ -640,7 +640,7 @@ async function saveBackupFile(){
   const t=backupText(),name=bkName();
   if(IS_APP&&window.GymApp.saveFile){try{window.GymApp.saveFile(name,t);return}catch(e){}}
   try{const f=new File([t],name,{type:'application/json'});
-    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Gym log backup'});bkSaved();return}}
+    if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Gym log backup'});bkSaved();return}}
   catch(e){if(e&&e.name==='AbortError')return}
   try{const u=URL.createObjectURL(new Blob([t],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),5000);bkSaved()}
   catch(e){flash='Saving a file isn\'t possible here. Use Copy backup instead.';render()}
@@ -760,7 +760,7 @@ function setView(){
   <div class="card"><h3>Backup</h3><p class="sub">${IS_APP||IS_SITE?'Your workouts are saved in this '+(IS_SITE?'browser':'app')+' on this phone only. Copy a backup now and then, and keep it in your notes or email it to yourself.':'Copy all your data as text, for example to move it into the Android app version.'}</p>
   ${IS_APP||IS_SITE?`<p class="sub" style="margin:0 0 8px">${(t=>t?'Last saved to a file: <b>'+esc(agoD(t))+'</b>':'Not saved to a file yet.')(ls.get('lastSaved',0))}</p>
   <div class="row"><button class="btn pri" data-act="bk-save">💾 Save to Drive</button><button class="btn" data-act="bk-file">Restore from file</button></div>
-  <p class="note" style="margin:6px 0 10px">${IS_APP?'Save to Drive opens Android\'s save screen. Tap ☰ there and pick <b>Drive</b>, then Save.':'Save to Drive opens the share menu. Pick <b>Drive</b>, or <b>Save to Files</b> and then Google Drive.'}</p>`:''}
+  <p class="note" style="margin:6px 0 10px">${IS_APP?'Save to Drive opens Android\'s save screen. Tap ☰ there and pick <b>Drive</b>, then Save.':(matchMedia('(pointer:coarse)').matches?'Save to Drive opens the share menu. Pick <b>Drive</b>, or <b>Save to Files</b> and then Google Drive.':'On a computer the backup file downloads. Then drag it into <b>drive.google.com</b>.')}</p>`:''}
   <div class="row"><button class="btn" data-act="bk-copy">Copy backup</button><button class="btn" data-act="bk-show">Restore from text</button></div>
   <div id="bkout"></div></div>`;
 }

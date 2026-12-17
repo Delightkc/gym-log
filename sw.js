@@ -1,5 +1,5 @@
 // Gym log offline cache. Bump VERSION when the app files change.
-const VERSION = 'gymlog-v12';
+const VERSION = 'gymlog-v13';
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
