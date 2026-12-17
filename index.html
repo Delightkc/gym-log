@@ -32,6 +32,9 @@ header{background:var(--redd);color:#fff;padding:14px 16px 0}
 .brand h1{margin:0;font-size:34px;line-height:1.05}
 .store{font-size:13px;opacity:.85}
 .brand h1{white-space:nowrap}
+#hstat{display:grid;justify-items:end;align-items:center}#hstat>*{grid-area:1/1;transition:opacity .5s ease}
+#hstat.rot[data-show=w] #hsteps,#hstat.rot[data-show=s] #store{opacity:0;pointer-events:none}
+@media (prefers-reduced-motion:reduce){#hstat>*{transition:none}}
 .store.wk{color:#fff;opacity:1;text-align:right;white-space:nowrap;line-height:1.2;min-height:40px;padding:2px 0 2px 8px;border-radius:8px}.store.wk b{font-family:"Barlow Condensed",Barlow,sans-serif;font-size:19px;display:block}.store.wk span{font-size:12px;opacity:.85}
 nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin-top:12px}
 nav button{color:#fff;opacity:.75;border-radius:10px 10px 0 0;font-family:"Barlow Condensed";font-size:19px;font-weight:700;min-height:48px;padding:0 2px}
@@ -159,7 +162,7 @@ textarea{font:inherit;font-size:14px;width:100%;color:var(--ink);background:var(
 </head>
 <body>
 <header><div class="wrap">
-  <div class="brand"><button id="menubtn" data-act="menu" aria-label="Open menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button><div style="flex:1"><h1>Gym log</h1><div class="store" id="plannm"></div></div><button class="store wk" id="hsteps" data-tab="me" hidden aria-label="Today's steps. Opens Me"></button><button class="store wk" id="store" data-tab="hist" aria-label="This week's workouts. Opens History">Loading…</button></div>
+  <div class="brand"><button id="menubtn" data-act="menu" aria-label="Open menu" aria-expanded="false"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button><div style="flex:1"><h1>Gym log</h1><div class="store" id="plannm"></div></div><div id="hstat" data-show="w"><button class="store wk" id="hsteps" data-tab="me" hidden aria-label="Today's steps. Opens Me"></button><button class="store wk" id="store" data-tab="hist" aria-label="This week's workouts. Opens History">Loading…</button></div></div>
   <nav role="tablist" id="tabs"></nav>
 </div></header>
 <main class="wrap" id="main"><p class="empty">Loading your workouts…</p></main>
@@ -347,7 +350,10 @@ function headStats(){
   let n=null;
   if(IS_SITE)n=siteSteps()[todayStr()]||0;
   else if(IS_APP&&stepState()==='ok'&&steps&&steps.days&&steps.days[0]&&steps.days[0].date===todayStr())n=Math.max(0,steps.days[0].steps);
-  if(n==null){hs.hidden=true;return}
+  const box=document.getElementById('hstat');
+  if(n==null){hs.hidden=true;box.classList.remove('rot');box.dataset.show='w';return}
+  box.classList.add('rot');
+  if(!window._hRot)window._hRot=setInterval(()=>{const b=document.getElementById('hstat');if(b&&b.classList.contains('rot'))b.dataset.show=b.dataset.show==='w'?'s':'w'},4000);
   const g=ls.get('stepGoal',8000);hs.hidden=false;
   hs.innerHTML=`<b>${n>=g?'✓ ':''}${n.toLocaleString()}</b><span>steps today</span>`;
 }
