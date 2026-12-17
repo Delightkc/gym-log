@@ -759,6 +759,12 @@ function planEditor(id,p){
   <p class="note">To change a day's exercises or name, open the day and tap Edit day.</p></div>`;
 }
 const newKey=()=>'c'+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36);
+const TIPS={
+  fat:['Tips for fat loss',['Keep rest short, 45 to 60 seconds, so your heart rate stays up.','Finish each day with 10 to 15 minutes of cardio, like an incline walk or the stair climber.','Aim for 8,000 to 10,000 steps on rest days.','Add a little weight when all sets feel easy. Lifting heavier keeps your shape as you lose fat.'],60],
+  tone:['Tips to tone up',['"Toning" means building a bit of muscle and losing a bit of fat, so lift with weights that feel hard by the last 2 or 3 reps. Light weights for lots of reps won\'t change your shape much.','Do 3 sets of 10 to 15 reps and rest 60 to 90 seconds.','When you can do all reps of every set, add a little weight or 1 or 2 reps next time. Check "Last time" on each exercise to beat it.','Train each body part about twice a week, and keep 7,000 to 10,000 steps a day.','Eat enough protein (see Your numbers) and sleep 7 to 9 hours. Expect to see changes after 8 to 12 weeks.'],75],
+  muscle:['Tips to build muscle',['Do 3 or 4 sets of 6 to 12 reps. The last 1 or 2 reps of each set should be hard but with good form.','Rest longer: about 2 minutes on big lifts like squats, deadlifts and presses, and 90 seconds on smaller ones.','Add weight or reps every week or two. The progress chart in History shows if you are moving up.','Eat a little more than you burn and get enough protein every day, spread over 3 or 4 meals.','Sleep 7 to 9 hours and keep cardio light, like walks, so you recover between sessions.'],120]};
+function goalTips(g){const t=TIPS[g];if(!t)return'';
+  return`<div class="card"><h3>${t[0]}</h3><ul class="tips">${t[1].map(x=>`<li>${esc(x)}</li>`).join('')}</ul><button class="btn" data-act="rest-set" data-v="${t[2]}">Set rest timer to ${fmtT(t[2])}</button></div>`}
 function meView(){
   const p=pdraft||(pdraft={...(profile||{sex:'f',goal:'fat',focus:[]})});
   const seg=(k,opts)=>`<div class="seg">${opts.map(([v,l])=>`<button data-act="pf-set" data-k="${k}" data-v="${v}" aria-pressed="${p[k]===v}">${l}</button>`).join('')}</div>`;
@@ -775,9 +781,11 @@ function meView(){
     if(a_){
       const bmr=10*w_+6.25*h_-5*a_+(p.sex==='m'?5:-161),tdee=Math.round(bmr*1.375/50)*50;
       if(p.goal==='fat')out+=`<div class="stat"><b>${tdee-500}–${tdee-300}</b><span>calories a day for steady fat loss (you burn about ${tdee})</span></div>`;
+      else if(p.goal==='muscle')out+=`<div class="stat"><b>${tdee+200}–${tdee+300}</b><span>calories a day to build muscle with little fat gain (you burn about ${tdee})</span></div>`;
+      else if(p.goal==='tone')out+=`<div class="stat"><b>${tdee-200}–${tdee}</b><span>calories a day to tone up: about what you burn (${tdee}) or a little less</span></div>`;
       else out+=`<div class="stat"><b>${tdee}</b><span>calories a day to stay the same weight</span></div>`;
     }
-    out+=`<div class="stat"><b>${Math.round(w_*1.6)} g</b><span>protein a day helps keep muscle${p.goal==='fat'?' while you lose fat':''}</span></div>`;
+    out+=p.goal==='muscle'?`<div class="stat"><b>${Math.round(w_*1.6)}–${Math.round(w_*2)} g</b><span>protein a day to build muscle</span></div>`:`<div class="stat"><b>${Math.round(w_*1.6)} g</b><span>protein a day helps ${p.goal==='tone'?'firm up and build muscle':'keep muscle'}${p.goal==='fat'?' while you lose fat':''}</span></div>`;
   }
   return `<div class="dayhead"><div><h2>Your profile</h2><div class="sub">Used to pick suggested exercises. Only you can see it.</div></div></div>
   ${flash&&IS_SITE?`<div class="msg">${esc(flash)}</div>`:''}
@@ -793,7 +801,7 @@ function meView(){
    <button class="btn pri big" data-act="pf-save" style="margin-top:14px">Save profile</button>
   </div>
   ${out?`<div class="card"><h3>Your numbers</h3>${out}<p class="note">Rough guides from standard formulas, not medical advice.</p></div>`:''}
-  ${(profile||{}).goal==='fat'?`<div class="card"><h3>Tips for fat loss</h3><ul class="tips"><li>Keep rest short, 45 to 60 seconds, so your heart rate stays up.</li><li>Finish each day with 10 to 15 minutes of cardio, like an incline walk or the stair climber.</li><li>Aim for 8,000 to 10,000 steps on rest days.</li><li>Add a little weight when all sets feel easy. Lifting heavier keeps your shape as you lose fat.</li></ul><button class="btn" data-act="rest60">Set rest timer to 60 seconds</button></div>`:''}
+  ${goalTips((profile||{}).goal)}
 `;
 }
 
@@ -1002,6 +1010,7 @@ document.addEventListener('click',ev=>{
   if(a==='pf-set'){meView();pdraft[b.dataset.k]=b.dataset.v;render();return}
   if(a==='pf-focus'){meView();const f=new Set(pdraft.focus||[]),v=b.dataset.v;f.has(v)?f.delete(v):f.add(v);pdraft.focus=[...f];render();return}
   if(a==='pf-save'){const p={...pdraft};['a','h','w'].forEach(k=>{const v=num(p[k]);if(v)p[k]=v;else delete p[k]});if(p.w&&(!profile||profile.w!==p.w))logWeight(p.w);putProfile(p);pdraft=null;flash='';render();scrollTo(0,0);return}
+  if(a==='rest-set'){const v=+b.dataset.v;ls.set('rest',v);b.textContent='Rest timer set to '+fmtT(v);return}
   if(a==='rest60'){ls.set('rest',60);b.textContent='Rest timer set to 60 seconds';return}
   if(a==='sugadd'){const x=SUG.find(z=>z.n===b.dataset.n);if(!x)return;const o={n:x.n,s:x.s,r:x.r};if(x.u)o.u=x.u;
     flash='Added '+x.n+' to Day '+dayNo(d)+'.';putRoutine(d,{name:r.name,exercises:[...r.exercises,o]});return}
